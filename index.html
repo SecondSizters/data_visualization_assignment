@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Global Education &amp; Economy Explorer</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background:#f0f2f5; color:#333; height:100vh; display:flex; flex-direction:column; }
+header { background:linear-gradient(135deg,#1565C0,#0D47A1); color:white; padding:10px 20px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 8px rgba(0,0,0,.25); flex-shrink:0; }
+header h1 { font-size:1.15rem; font-weight:700; }
+header p  { font-size:0.74rem; opacity:.85; margin-top:2px; }
+.hdr-src  { font-size:0.7rem; opacity:.7; text-align:right; }
+#layout { display:flex; flex:1; overflow:hidden; }
+
+/* ─── Sidebar ─── */
+#sidebar { width:195px; background:white; border-right:1px solid #e0e0e0; padding:12px; display:flex; flex-direction:column; gap:13px; overflow-y:auto; flex-shrink:0; }
+.ptitle { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:#888; margin-bottom:5px; }
+.sel { width:100%; font-size:.76rem; padding:4px 6px; border:1px solid #ccc; border-radius:4px; background:white; cursor:pointer; }
+.filter-item { display:flex; align-items:center; gap:6px; margin-bottom:4px; cursor:pointer; font-size:.76rem; }
+.filter-item input { cursor:pointer; margin:0; }
+.swatch { width:11px; height:11px; border-radius:50%; flex-shrink:0; }
+#search-box { width:100%; font-size:.76rem; padding:4px 8px; border:1px solid #ccc; border-radius:4px; }
+#search-results { font-size:.73rem; max-height:90px; overflow-y:auto; border:1px solid #e0e0e0; border-radius:4px; display:none; }
+.s-item { padding:3px 8px; cursor:pointer; } .s-item:hover { background:#e8f0fe; }
+.sbox { background:#f5f7fa; border-radius:6px; padding:7px; font-size:.73rem; }
+.sbox .sn { color:#666; margin-bottom:2px; }
+.sbox .sv { font-size:.95rem; font-weight:700; color:#1565C0; }
+
+/* ─── Chart area ─── */
+#chart-wrap { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+#chart-cont { flex:1; position:relative; overflow:hidden; }
+#chart-cont svg { width:100%; height:100%; }
+.year-bg { font-size:68px; font-weight:800; fill:rgba(0,0,0,.06); pointer-events:none; }
+.axis-lbl { font-size:11.5px; fill:#555; font-weight:600; }
+.grid line { stroke:#e8e8e8; stroke-dasharray:3,3; }
+.grid path { stroke:none; }
+.bubble { stroke:rgba(255,255,255,.6); stroke-width:1; cursor:pointer; }
+.bubble:hover { stroke:#333; stroke-width:2; }
+.bubble.dimmed { opacity:.1; }
+.bubble.hi { stroke:#333; stroke-width:2.5; }
+.trail-path { fill:none; stroke-width:2; opacity:.65; stroke-dasharray:5,3; }
+
+/* ─── Controls ─── */
+#controls { background:white; border-top:1px solid #e0e0e0; padding:9px 20px; display:flex; align-items:center; gap:14px; flex-shrink:0; }
+#play-btn { background:#1565C0; color:white; border:none; border-radius:50%; width:34px; height:34px; font-size:.95rem; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:background .2s; }
+#play-btn:hover { background:#1976D2; }
+#year-disp { font-size:1.05rem; font-weight:700; color:#1565C0; width:46px; text-align:center; flex-shrink:0; }
+#yr-slider { flex:1; accent-color:#1565C0; cursor:pointer; }
+.spd-lbl { font-size:.72rem; color:#888; flex-shrink:0; }
+#spd-sel { font-size:.76rem; padding:3px 5px; border:1px solid #ccc; border-radius:4px; cursor:pointer; }
+
+/* ─── Tooltip ─── */
+#tip { position:fixed; background:rgba(18,18,18,.92); color:white; padding:9px 13px; border-radius:8px; font-size:.76rem; pointer-events:none; max-width:210px; line-height:1.65; display:none; z-index:1000; box-shadow:0 4px 16px rgba(0,0,0,.3); }
+#tip strong { font-size:.88rem; }
+.trow { display:flex; justify-content:space-between; gap:10px; }
+.tval { font-weight:600; color:#90CAF9; }
+
+/* ─── Detail panel ─── */
+#detail { width:195px; background:white; border-left:1px solid #e0e0e0; padding:12px; display:flex; flex-direction:column; gap:9px; overflow-y:auto; flex-shrink:0; }
+#detail.empty { justify-content:center; align-items:center; }
+#detail-hint { color:#ccc; font-size:.76rem; text-align:center; line-height:1.5; }
+#detail-content { display:none; width:100%; }
+#det-name { font-size:.92rem; font-weight:700; margin-bottom:3px; }
+#det-reg  { font-size:.7rem; color:#888; margin-bottom:7px; }
+#trail-svg { width:100%; height:145px; }
+.taxis text { font-size:8.5px; }
+.taxis path,.taxis line { stroke:#ddd; }
+#clr-btn { font-size:.72rem; padding:4px 9px; border:1px solid #ccc; border-radius:4px; cursor:pointer; background:white; color:#555; margin-top:4px; }
+#clr-btn:hover { background:#f5f5f5; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Global Education &amp; Economy Explorer</h1>
+    <p>Explore how GDP, secondary school enrollment, and population interact across countries from 1970 to 2020</p>
+  </div>
+  <div class="hdr-src">Data: World Bank Open Data</div>
+</header>
+
+<div id="layout">
+
+  <div id="sidebar">
+    <div><div class="ptitle">X Axis</div>
+      <select id="x-met" class="sel">
+        <option value="gdp">GDP per Capita (US$)</option>
+        <option value="expend">Education Expenditure (% GDP)</option>
+      </select>
+    </div>
+    <div><div class="ptitle">Y Axis</div>
+      <select id="y-met" class="sel">
+        <option value="enroll">Secondary Enrollment (%)</option>
+        <option value="female">Female Enrollment (%)</option>
+        <option value="male">Male Enrollment (%)</option>
+      </select>
+    </div>
+    <div><div class="ptitle">Color By</div>
+      <select id="col-met" class="sel">
+        <option value="region">Region</option>
+        <option value="income">Income Level</option>
+      </select>
+    </div>
+    <div><div class="ptitle">Filter Regions</div><div id="reg-filters"></div></div>
+    <div>
+      <div class="ptitle">Search Country</div>
+      <input id="search-box" type="text" placeholder="Country name...">
+      <div id="search-results"></div>
+    </div>
+    <div class="sbox"><div class="sn">Countries shown</div><div class="sv" id="s-cnt">—</div></div>
+    <div class="sbox"><div class="sn">Median GDP/capita</div><div class="sv" id="s-gdp">—</div></div>
+    <div class="sbox"><div class="sn">Median Enrollment</div><div class="sv" id="s-enr">—</div></div>
+  </div>
+
+  <div id="chart-wrap">
+    <div id="chart-cont"><svg id="main-svg"></svg></div>
+    <div id="controls">
+      <button id="play-btn" title="Play/Pause">&#9654;</button>
+      <div id="year-disp">1970</div>
+      <input id="yr-slider" type="range" min="1970" max="2020" value="1970" step="1">
+      <span class="spd-lbl">Speed:</span>
+      <select id="spd-sel">
+        <option value="1200">Slow</option>
+        <option value="700" selected>Normal</option>
+        <option value="350">Fast</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="detail" class="empty">
+    <div id="detail-hint">Click a bubble to track a country&#8217;s trajectory over time</div>
+    <div id="detail-content">
+      <div id="det-name"></div>
+      <div id="det-reg"></div>
+      <svg id="trail-svg"></svg>
+      <div class="sbox" id="det-stats"></div>
+      <button id="clr-btn">&#10005; Clear</button>
+    </div>
+  </div>
+
+</div>
+
+<div id="tip"></div>
+
+<script>
+// ══════════════════════════════════════════════
+// CONFIG
+// ══════════════════════════════════════════════
+const RCOLS = {
+  "East Asia & Pacific":       "#E53935",
+  "Europe & Central Asia":     "#1E88E5",
+  "Latin America & Caribbean": "#FB8C00",
+  "Middle East & North Africa":"#43A047",
+  "North America":             "#8E24AA",
+  "South Asia":                "#6D4C41",
+  "Sub-Saharan Africa":        "#F06292",
+};
+const ICOLS = {
+  "High income":         "#1E88E5",
+  "Upper middle income": "#43A047",
+  "Lower middle income": "#FB8C00",
+  "Low income":          "#E53935",
+  "Not classified":      "#aaa",
+};
+const MLABELS = {
+  gdp:    "GDP per Capita (US$, log scale)",
+  expend: "Gov. Education Expenditure (% GDP)",
+  enroll: "Secondary Enrollment (% gross)",
+  female: "Female Secondary Enrollment (% gross)",
+  male:   "Male Secondary Enrollment (% gross)",
+};
+const YEARS = d3.range(1970, 2021);
+
+// ══════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════
+let allData=[], byYear={};
+let curYear=1970, playing=false, timer=null;
+let pinned=null, activeRegions=new Set();
+let colMode="region", xMet="gdp", yMet="enroll";
+
+// ══════════════════════════════════════════════
+// SVG LAYERS
+// ══════════════════════════════════════════════
+const svg   = d3.select("#main-svg");
+const M     = {top:28, right:28, bottom:52, left:66};
+let W,H,iW,iH;
+const gGrid    = svg.append("g").attr("class","grid");
+const gBubs    = svg.append("g");
+const gTrail   = svg.append("g");
+const gYearLbl = svg.append("text").attr("class","year-bg");
+const xAxisG   = svg.append("g");
+const yAxisG   = svg.append("g");
+const xLbl     = svg.append("text").attr("class","axis-lbl").attr("text-anchor","middle");
+const yLbl     = svg.append("text").attr("class","axis-lbl").attr("text-anchor","middle");
+let xSc, ySc, rSc;
+
+function resize(){
+  const el=document.getElementById("chart-cont");
+  W=el.clientWidth; H=el.clientHeight;
+  iW=W-M.left-M.right; iH=H-M.top-M.bottom;
+  svg.attr("viewBox",`0 0 ${W} ${H}`);
+  [gGrid,gBubs,gTrail].forEach(g=>g.attr("transform",`translate(${M.left},${M.top})`));
+  gYearLbl.attr("x",M.left+iW-8).attr("y",M.top+iH-6).attr("text-anchor","end");
+  xAxisG.attr("transform",`translate(${M.left},${M.top+iH})`);
+  yAxisG.attr("transform",`translate(${M.left},${M.top})`);
+  xLbl.attr("x",M.left+iW/2).attr("y",H-5);
+  yLbl.attr("transform",`translate(13,${M.top+iH/2}) rotate(-90)`);
+  buildScales(); updateChart(false);
+}
+
+function buildScales(){
+  xSc = xMet==="gdp"
+    ? d3.scaleLog().domain([200,130000]).range([0,iW]).clamp(true)
+    : d3.scaleLinear().domain([0,16]).range([0,iW]).clamp(true);
+  ySc = d3.scaleLinear().domain([0,150]).range([iH,0]).clamp(true);
+  rSc = d3.scaleSqrt().domain([5e4,1.5e9]).range([3,52]).clamp(true);
+  const xAx = xMet==="gdp"
+    ? d3.axisBottom(xSc).ticks(6,"$,~s")
+    : d3.axisBottom(xSc).ticks(8);
+  xAxisG.call(xAx);
+  yAxisG.call(d3.axisLeft(ySc).ticks(6));
+  gGrid.call(d3.axisLeft(ySc).ticks(6).tickSize(-iW).tickFormat(""));
+  gGrid.selectAll("line").attr("stroke","#e8e8e8").attr("stroke-dasharray","3,3");
+  gGrid.select(".domain").remove();
+  xLbl.text(MLABELS[xMet]);
+  yLbl.text(MLABELS[yMet]);
+}
+
+function col(d){ return colMode==="region" ? (RCOLS[d.region]||"#aaa") : (ICOLS[d.income]||"#aaa"); }
+
+function visData(yr){
+  return (byYear[yr]||[]).filter(d=> d[xMet]!=null && d[yMet]!=null && activeRegions.has(d.region));
+}
+
+function updateChart(anim=true){
+  const data = visData(curYear);
+  gYearLbl.text(curYear);
+  document.getElementById("year-disp").textContent=curYear;
+  document.getElementById("yr-slider").value=curYear;
+
+  const bubs = gBubs.selectAll(".bubble").data(data,d=>d.cc);
+  bubs.join(
+    en => en.append("circle").attr("class","bubble")
+        .attr("cx",d=>xSc(d[xMet]||1)).attr("cy",d=>ySc(d[yMet]||0)).attr("r",0)
+        .attr("fill",col).attr("opacity",.82)
+        .on("mousemove",onHov).on("mouseleave",onLeave).on("click",onClick)
+        .call(e => anim ? e.transition().duration(550).attr("r",d=>rSc(d.pop)) : e.attr("r",d=>rSc(d.pop))),
+    up => {
+      const t = anim ? up.transition().duration(550).ease(d3.easeLinear) : up;
+      t.attr("cx",d=>xSc(d[xMet]||1)).attr("cy",d=>ySc(d[yMet]||0)).attr("r",d=>rSc(d.pop)).attr("fill",col);
+    },
+    ex => ex.transition().duration(250).attr("r",0).remove()
+  );
+  applyDim(); updateTrail(); updateDetail(); updateStats(data);
+}
+
+function applyDim(){
+  if(!pinned){ gBubs.selectAll(".bubble").classed("dimmed",false).classed("hi",false); return; }
+  gBubs.selectAll(".bubble").classed("dimmed",d=>d.cc!==pinned).classed("hi",d=>d.cc===pinned);
+}
+
+// ── Trail ──
+function updateTrail(){
+  gTrail.selectAll("*").remove();
+  if(!pinned) return;
+  const pts = YEARS.filter(y=>y<=curYear)
+    .map(y=>(byYear[y]||[]).find(d=>d.cc===pinned))
+    .filter(d=>d && d[xMet]!=null && d[yMet]!=null);
+  if(pts.length<2) return;
+  const c=col(pts[0]);
+  gTrail.append("path").datum(pts).attr("class","trail-path").attr("stroke",c)
+    .attr("d",d3.line().x(d=>xSc(d[xMet])).y(d=>ySc(d[yMet])));
+  pts.forEach((d,i)=>{
+    if(i===0||i===pts.length-1||i%5===0){
+      gTrail.append("circle").attr("cx",xSc(d[xMet])).attr("cy",ySc(d[yMet]))
+        .attr("r",i===pts.length-1?6:3).attr("fill",c).attr("opacity",.75);
+    }
+  });
+}
+
+// ── Detail panel ──
+function updateDetail(){
+  const hint=document.getElementById("detail-hint");
+  const cont=document.getElementById("detail-content");
+  const panel=document.getElementById("detail");
+  if(!pinned){ hint.style.display=""; cont.style.display="none"; panel.classList.add("empty"); return; }
+  panel.classList.remove("empty"); hint.style.display="none"; cont.style.display="";
+  const series=YEARS.map(y=>(byYear[y]||[]).find(d=>d.cc===pinned)).filter(Boolean);
+  if(!series.length) return;
+  const latest=series[series.length-1];
+  document.getElementById("det-name").textContent=latest.name;
+  document.getElementById("det-reg").textContent=`${latest.region} · ${latest.income}`;
+  const gv=latest.gdp?`$${d3.format(",.0f")(latest.gdp)}`:"N/A";
+  const ev=latest.enroll?`${latest.enroll.toFixed(1)}%`:"N/A";
+  document.getElementById("det-stats").innerHTML=
+    `<div class='sn'>Latest GDP/capita</div><div class='sv' style='font-size:.85rem'>${gv}</div>`+
+    `<div class='sn' style='margin-top:5px'>Latest Enrollment</div><div class='sv' style='font-size:.85rem'>${ev}</div>`;
+  // mini line chart
+  const tsv=d3.select("#trail-svg"); tsv.selectAll("*").remove();
+  const tw=171,th=145,tm={top:8,right:6,bottom:18,left:28};
+  const tiw=tw-tm.left-tm.right, tih=th-tm.top-tm.bottom;
+  tsv.attr("viewBox",`0 0 ${tw} ${th}`);
+  const g=tsv.append("g").attr("transform",`translate(${tm.left},${tm.top})`);
+  const vs=series.filter(d=>d[yMet]!=null);
+  if(vs.length<2) return;
+  const tx=d3.scaleLinear().domain(d3.extent(vs,d=>d.year)).range([0,tiw]);
+  const ty=d3.scaleLinear().domain([0,d3.max(vs,d=>d[yMet])*1.12]).range([tih,0]);
+  g.append("g").attr("class","taxis").attr("transform",`translate(0,${tih})`).call(d3.axisBottom(tx).ticks(4).tickFormat(d3.format("d")));
+  g.append("g").attr("class","taxis").call(d3.axisLeft(ty).ticks(4));
+  const c=col(latest);
+  g.append("path").datum(vs).attr("fill",c).attr("opacity",.18)
+    .attr("d",d3.area().x(d=>tx(d.year)).y0(tih).y1(d=>ty(d[yMet])).defined(d=>d[yMet]!=null));
+  g.append("path").datum(vs).attr("fill","none").attr("stroke",c).attr("stroke-width",2)
+    .attr("d",d3.line().x(d=>tx(d.year)).y(d=>ty(d[yMet])).defined(d=>d[yMet]!=null));
+  const cur=series.find(d=>d.year===curYear);
+  if(cur&&cur[yMet]!=null){
+    g.append("circle").attr("cx",tx(curYear)).attr("cy",ty(cur[yMet]))
+      .attr("r",4).attr("fill",c).attr("stroke","white").attr("stroke-width",1.5);
+  }
+}
+
+// ── Stats ──
+function updateStats(data){
+  document.getElementById("s-cnt").textContent=data.length;
+  const g=data.map(d=>d.gdp).filter(Boolean).sort(d3.ascending);
+  const e=data.map(d=>d.enroll).filter(Boolean).sort(d3.ascending);
+  document.getElementById("s-gdp").textContent=d3.median(g)?`$${d3.format(",.0f")(d3.median(g))}`:"—";
+  document.getElementById("s-enr").textContent=d3.median(e)?`${d3.median(e).toFixed(1)}%`:"—";
+}
+
+// ── Tooltip ──
+const tip=document.getElementById("tip");
+function onHov(evt,d){
+  const lines=[
+    `<strong>${d.name}</strong>`,
+    `<div class='trow'><span>Year</span><span class='tval'>${d.year}</span></div>`,
+    `<div class='trow'><span>GDP/capita</span><span class='tval'>$${d.gdp?d3.format(",.0f")(d.gdp):"N/A"}</span></div>`,
+    `<div class='trow'><span>Enrollment</span><span class='tval'>${d.enroll!=null?d.enroll.toFixed(1)+"%":"N/A"}</span></div>`,
+    `<div class='trow'><span>Population</span><span class='tval'>${d3.format(",.0f")(d.pop)}</span></div>`,
+  ];
+  if(d.female!=null) lines.push(`<div class='trow'><span>Female enroll.</span><span class='tval'>${d.female.toFixed(1)}%</span></div>`);
+  if(d.male!=null)   lines.push(`<div class='trow'><span>Male enroll.</span><span class='tval'>${d.male.toFixed(1)}%</span></div>`);
+  if(d.expend!=null) lines.push(`<div class='trow'><span>Edu. expend.</span><span class='tval'>${d.expend.toFixed(1)}%</span></div>`);
+  lines.push(`<div style='margin-top:4px;font-size:.7rem;opacity:.7'>${d.region}</div>`);
+  tip.innerHTML=lines.join("");
+  tip.style.display="block";
+  tip.style.left=(evt.clientX+14)+"px";
+  tip.style.top=(evt.clientY-10)+"px";
+}
+function onLeave(){ tip.style.display="none"; }
+function onClick(evt,d){
+  if(pinned===d.cc){ pinned=null; } else { pinned=d.cc; }
+  applyDim(); updateTrail(); updateDetail();
+}
+
+// ── Animation ──
+function step(){
+  if(curYear>=2020){ playing=false; document.getElementById("play-btn").innerHTML="&#9654;"; return; }
+  curYear++;
+  updateChart(true);
+}
+function togglePlay(){
+  playing=!playing;
+  document.getElementById("play-btn").innerHTML=playing?"&#9646;&#9646;":"&#9654;";
+  if(playing){
+    const spd=+document.getElementById("spd-sel").value;
+    timer=setInterval(step,spd);
+  } else { clearInterval(timer); timer=null; }
+}
+document.getElementById("play-btn").addEventListener("click",()=>{
+  if(playing){ clearInterval(timer); timer=null; }
+  togglePlay();
+});
+document.getElementById("yr-slider").addEventListener("input",e=>{
+  curYear=+e.target.value;
+  if(playing){ clearInterval(timer); timer=null; playing=false; document.getElementById("play-btn").innerHTML="&#9654;"; }
+  updateChart(false);
+});
+document.getElementById("spd-sel").addEventListener("change",()=>{
+  if(playing){ clearInterval(timer); const spd=+document.getElementById("spd-sel").value; timer=setInterval(step,spd); }
+});
+document.getElementById("clr-btn").addEventListener("click",()=>{ pinned=null; applyDim(); updateTrail(); updateDetail(); });
+
+// ── Metric selectors ──
+document.getElementById("x-met").addEventListener("change",e=>{ xMet=e.target.value; buildScales(); updateChart(false); });
+document.getElementById("y-met").addEventListener("change",e=>{ yMet=e.target.value; updateChart(false); updateDetail(); });
+document.getElementById("col-met").addEventListener("change",e=>{ colMode=e.target.value; buildLegend(); updateChart(false); });
+
+// ── Region filters ──
+function buildFilters(regions){
+  const c=document.getElementById("reg-filters"); c.innerHTML="";
+  regions.forEach(r=>{
+    activeRegions.add(r);
+    const item=document.createElement("label"); item.className="filter-item";
+    const chk=document.createElement("input"); chk.type="checkbox"; chk.checked=true;
+    chk.addEventListener("change",e=>{ e.target.checked?activeRegions.add(r):activeRegions.delete(r); updateChart(false); });
+    const sw=document.createElement("div"); sw.className="swatch"; sw.style.background=RCOLS[r]||"#aaa";
+    const lbl=document.createElement("span"); lbl.textContent=r.length>22?r.slice(0,20)+"…":r;
+    item.appendChild(chk); item.appendChild(sw); item.appendChild(lbl);
+    c.appendChild(item);
+  });
+}
+
+// ── Legend in chart ──
+function buildLegend(){
+  svg.selectAll(".legend").remove();
+  const entries = colMode==="region"
+    ? Object.entries(RCOLS)
+    : Object.entries(ICOLS).filter(([k])=>k!=="Not classified");
+  const lg=svg.append("g").attr("class","legend").attr("transform",`translate(${M.left+8},${M.top+8})`);
+  entries.forEach(([label,color],i)=>{
+    const row=lg.append("g").attr("transform",`translate(0,${i*16})`);
+    row.append("circle").attr("r",5).attr("fill",color).attr("opacity",.85);
+    row.append("text").attr("x",10).attr("dy","0.35em").attr("font-size","10px").attr("fill","#444").text(label);
+  });
+}
+
+// ── Search ──
+function bindSearch(){
+  const box=document.getElementById("search-box");
+  const res=document.getElementById("search-results");
+  const names=[...new Set(allData.map(d=>d.name))].sort();
+  box.addEventListener("input",()=>{
+    const q=box.value.trim().toLowerCase();
+    if(!q){ res.style.display="none"; return; }
+    const matches=names.filter(n=>n.toLowerCase().includes(q)).slice(0,8);
+    res.innerHTML=matches.map(n=>`<div class='s-item'>${n}</div>`).join("");
+    res.style.display=matches.length?"":"none";
+    res.querySelectorAll(".s-item").forEach(el=>{
+      el.addEventListener("click",()=>{
+        const cc=allData.find(d=>d.name===el.textContent)?.cc;
+        if(cc){ pinned=cc; applyDim(); updateTrail(); updateDetail(); }
+        res.style.display="none"; box.value="";
+      });
+    });
+  });
+  document.addEventListener("click",e=>{ if(!box.contains(e.target)&&!res.contains(e.target)) res.style.display="none"; });
+}
+
+// ── MAIN LOAD ──
+d3.json("data.json").then(raw=>{
+  allData=raw;
+  byYear={};
+  raw.forEach(d=>{ byYear[d.year]=byYear[d.year]||[]; byYear[d.year].push(d); });
+  const regions=[...new Set(raw.map(d=>d.region))].filter(Boolean).sort();
+  buildFilters(regions);
+  resize();
+  buildLegend();
+  bindSearch();
+}).catch(err=>{
+  document.body.innerHTML=`<div style='padding:40px;color:red;font-size:1.1rem'>
+    <b>Error loading data.json</b><br>${err}<br><br>
+    Please run <code>data_prep.py</code> first to generate the data file.</div>`;
+});
+
+window.addEventListener("resize",resize);
+</script>
+</body>
+</html>
